@@ -175,6 +175,17 @@ function render(d){
              (f.hollander === 'confirmed' ? ' \u2713' : '')).join('; ') : '\u2014') + '</div></div></div>';
     }
   }
+  if (d.generation && d.generation.issues && d.generation.issues.length) {
+    const g = d.generation;
+    h += '<div class="section-title">Known problems \u2014 ' + esc(g.name) + ' (generation-level)</div>';
+    h += '<div class="legend">' + esc(String(g.recalls ?? '?')) + ' NHTSA recalls and ' + esc(String(g.tsbs ?? '?')) + ' OEM TSBs for this generation \u2014 counts are not per VIN; confirm open recalls by VIN.</div>';
+    for (const i of g.issues) {
+      h += '<div class="card"><span class="verdict SKIP">' + esc(i.priority || '') + '</span><div class="info"><div class="part">'
+         + (i.url ? '<a href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(i.title) + '</a>' : esc(i.title)) + '</div>'
+         + (i.complaints ? '<div class="price">' + esc(String(i.complaints)) + ' owner complaints</div>' : '') + '</div></div>';
+    }
+    if (g.dossierUrl) h += '<div class="legend">Source: <a href="' + esc(g.dossierUrl) + '" target="_blank" rel="noopener">BoltWiki vehicle dossier</a></div>';
+  }
   if (d.platform && d.platform.failureModes && d.platform.failureModes.length) {
     h += '<div class="section-title">Known failure modes \u2014 ' + esc(d.platform.name) + '</div>';
     for (const f of d.platform.failureModes) {

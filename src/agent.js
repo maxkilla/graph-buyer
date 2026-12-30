@@ -115,6 +115,38 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     trace.push(`Torque Index: ${err.message}`);
   }
 
+  // 4c. BoltWiki: generation-level recall/TSB counts and the most-reported problems for ANY donor car.
+  //     Counts are per generation, not per VIN. Fail-soft.
+  let generation = null;
+  try {
+    const bw = await Promise.race([tp.boltwikiVehicle(vehicle), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000))]);
+    if (bw.matched) {
+      const issues = (bw.top_reported_issues || []).slice(0, 5).map((i) => ({ title: i.title, priority: i.priority, complaints: i.complaints, url: i.url }));
+      await graph.query(
+        `MATCH (d:DonorCar {vin: $vin})
+         MERGE (g:Generation {key: $key})
+         SET g.name = $name, g.powertrain = $pt, g.recall_count = $recalls, g.tsb_count = $tsbs
+         MERGE (d)-[:IN_GENERATION]->(g)`,
+        { params: { vin, key: bw.route_key, name: bw.vehicle, pt: bw.powertrain || '', recalls: bw.recall_count ?? null, tsbs: bw.tsb_count ?? null } },
+      );
+      for (const i of issues) {
+        await graph.query(
+          `MATCH (g:Generation {key: $key})
+           MERGE (ri:ReportedIssue {generation: $key, title: $title})
+           SET ri.priority = $prio, ri.complaints = $complaints, ri.url = $url
+           MERGE (g)-[:REPORTED_ISSUE]->(ri)`,
+          { params: { key: bw.route_key, title: i.title, prio: i.priority || '', complaints: i.complaints ?? null, url: i.url || '' } },
+        );
+      }
+      generation = { name: bw.vehicle, recalls: bw.recall_count ?? null, tsbs: bw.tsb_count ?? null, issues, dossierUrl: bw.handoff?.dossier_url || '' };
+      trace.push(`BoltWiki: ${bw.vehicle} — ${bw.recall_count} recall(s), ${bw.tsb_count} TSB(s) per generation, ${issues.length} reported issue(s) → Donor→IN_GENERATION→Generation→REPORTED_ISSUE`);
+    } else {
+      trace.push('BoltWiki: no generation match');
+    }
+  } catch (err) {
+    trace.push(`BoltWiki: ${err.message}`);
+  }
+
   // 5. Pricing: reuse fresh graph PriceSignals when this VIN was priced
   //    recently (3-day TTL, same as the pull-sheet cache) — no repeat eBay
   //    searches. Otherwise run the live pull sheet and persist the signals.
@@ -284,7 +316,7 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     if (sharedParts.length) trace.push(`Cross-donor reach: ${sharedParts.length} PULL part(s) also appear on ${[...new Set(shared.flatMap((s) => byPart[s.part] ?? []))].length} other donor(s)`);
   }
 
-  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, oem, platform, trace };
+  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, oem, platform, generation, trace };
 }
 
 // CLI-friendly printout: verdict table, then the decision trace.

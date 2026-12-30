@@ -5,7 +5,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 // The server's tools are the agent's only external data source:
 // decode_vin, check_recalls, get_pull_sheet, check_sell_through, ebay_lookup,
 // find_interchange, hollander_group, charm_lookup (OEM factory-manual part numbers, 1982-2013),
-// torqueindex_* (truck/van engine platforms: failure modes, TSBs, torque specs).
+// torqueindex_* (truck/van engine platforms: failure modes, TSBs, torque specs),
+// boltwiki_* (generation-level recalls/TSBs and reported problems for any car).
 let client = null;
 
 export async function mcp() {
@@ -39,6 +40,7 @@ export const tp = {
   findInterchange: (vehicle, part, opts = {}) => callTool('find_interchange', { vehicle, part, ...opts }),
   charmLookup: (query, { year, make, model } = {}) =>
     callTool('charm_lookup', { query, ...(year ? { year: String(year) } : {}), ...(make ? { make } : {}), ...(model ? { model } : {}) }),
+  boltwikiVehicle: (vehicle) => callTool('boltwiki_vehicle_profile', { vehicle }),
   torqueVin: (vin) => callTool('torqueindex_lookup_vin', { vin }),
   torqueRepairCost: (platform) => callTool('torqueindex_get_repair_cost', { platform }),
   torqueSpecs: (platform) => callTool('torqueindex_get_torque_specs', { platform }),
