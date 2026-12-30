@@ -59,6 +59,41 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
   }
   trace.push(`${openRecalls.length} open recall(s) flagged`);
 
+  // 4b. Torque Index: heavy-duty truck/van platforms (Power Stroke, Cummins, Duramax, EcoBoost, Sprinter...).
+  //     Matched donors get the platform's documented failure modes. Fail-soft; out-of-scope VINs skip.
+  let platform = null;
+  try {
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    const hit = await withTimeout(tp.torqueVin(vin), 8000);
+    const match = (hit.matches || [])[0];
+    if (match) {
+      const fm = await withTimeout(tp.torqueFailureModes(match.platform), 8000);
+      const modes = (fm.failure_modes || []).slice(0, 6).map((f) => ({ id: f.id, name: f.name, tier: f.tier, prevalence: f.prevalence, first_symptom: f.first_symptom, url: f.url }));
+      await graph.query(
+        `MATCH (d:DonorCar {vin: $vin})
+         MERGE (pl:Platform {id: $id})
+         SET pl.name = $name, pl.url = $url
+         MERGE (d)-[:RUNS_PLATFORM]->(pl)`,
+        { params: { vin, id: match.platform, name: match.platform_name || match.platform, url: match.platform_url || '' } },
+      );
+      for (const f of modes) {
+        await graph.query(
+          `MATCH (pl:Platform {id: $id})
+           MERGE (m:FailureMode {id: $fid})
+           SET m.name = $name, m.tier = $tier, m.prevalence = $prev, m.first_symptom = $sym, m.url = $url
+           MERGE (pl)-[:KNOWN_FAILURE]->(m)`,
+          { params: { id: match.platform, fid: f.id, name: f.name, tier: f.tier || '', prev: f.prevalence || '', sym: f.first_symptom || '', url: f.url || '' } },
+        );
+      }
+      platform = { id: match.platform, name: match.platform_name || match.platform, url: match.platform_url || '', failureModes: modes };
+      trace.push(`Torque Index: ${match.platform} — ${modes.length} documented failure mode(s) → Donor→RUNS_PLATFORM→Platform→KNOWN_FAILURE→FailureMode`);
+    } else {
+      trace.push('Torque Index: no truck/van platform match (out of scope)');
+    }
+  } catch (err) {
+    trace.push(`Torque Index: ${err.message}`);
+  }
+
   // 5. Pricing: reuse fresh graph PriceSignals when this VIN was priced
   //    recently (3-day TTL, same as the pull-sheet cache) — no repeat eBay
   //    searches. Otherwise run the live pull sheet and persist the signals.
@@ -228,7 +263,7 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     if (sharedParts.length) trace.push(`Cross-donor reach: ${sharedParts.length} PULL part(s) also appear on ${[...new Set(shared.flatMap((s) => byPart[s.part] ?? []))].length} other donor(s)`);
   }
 
-  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, oem, trace };
+  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, oem, platform, trace };
 }
 
 // CLI-friendly printout: verdict table, then the decision trace.

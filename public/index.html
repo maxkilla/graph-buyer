@@ -175,6 +175,15 @@ function render(d){
              (f.hollander === 'confirmed' ? ' \u2713' : '')).join('; ') : '\u2014') + '</div></div></div>';
     }
   }
+  if (d.platform && d.platform.failureModes && d.platform.failureModes.length) {
+    h += '<div class="section-title">Known failure modes \u2014 ' + esc(d.platform.name) + '</div>';
+    for (const f of d.platform.failureModes) {
+      h += '<div class="card"><span class="verdict SKIP">' + esc(f.prevalence || 'noted') + '</span><div class="info"><div class="part">'
+         + (f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a>' : esc(f.name)) + '</div>'
+         + '<div class="price">' + esc(f.first_symptom || '') + ' \u00b7 tier: ' + esc(f.tier || 'n/a') + '</div></div></div>';
+    }
+    h += '<div class="legend">Source: <a href="https://torqueindex.com/disclosure/" target="_blank" rel="noopener">Torque Index</a> \u2014 provenance tier shown per item.</div>';
+  }
   if (d.oem && d.oem.length) {
     h += '<div class="section-title">OEM part numbers \u2014 from factory service manuals</div>';
     for (const o of d.oem) {
