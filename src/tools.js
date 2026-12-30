@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 // MCP client for the teardown-parts server (v1.2.0, StreamableHTTP, Bearer auth).
 // The server's tools are the agent's only external data source:
 // decode_vin, check_recalls, get_pull_sheet, check_sell_through, ebay_lookup,
-// find_interchange, hollander_group.
+// find_interchange, hollander_group, charm_lookup (OEM factory-manual part numbers, 1982-2013).
 let client = null;
 
 export async function mcp() {
@@ -36,6 +36,8 @@ export const tp = {
   checkSellThrough: (vehicle, part) => callTool('check_sell_through', { vehicle, part }),
   ebayLookup: (query, opts = {}) => callTool('ebay_lookup', { query, ...opts }),
   findInterchange: (vehicle, part, opts = {}) => callTool('find_interchange', { vehicle, part, ...opts }),
+  charmLookup: (query, { year, make, model } = {}) =>
+    callTool('charm_lookup', { query, ...(year ? { year: String(year) } : {}), ...(make ? { make } : {}), ...(model ? { model } : {}) }),
   hollanderGroup: (year, make, model, part, candidates) =>
     callTool('hollander_group', candidates ? { year, make, model, part, candidates } : { year, make, model, part }),
 };

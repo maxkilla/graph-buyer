@@ -175,6 +175,14 @@ function render(d){
              (f.hollander === 'confirmed' ? ' \u2713' : '')).join('; ') : '\u2014') + '</div></div></div>';
     }
   }
+  if (d.oem && d.oem.length) {
+    h += '<div class="section-title">OEM part numbers \u2014 from factory service manuals</div>';
+    for (const o of d.oem) {
+      h += '<div class="card"><span class="verdict PULL">PULL</span><div class="info"><div class="part">' + esc(o.part) + '</div>'
+         + o.numbers.map((n) => '<div class="price">' + esc(n.number) + ' \u00b7 ' + esc(n.component) + (n.list_price ? ' (OEM list ' + money(n.list_price) + ')' : '') + '</div>').join('')
+         + '</div></div>';
+    }
+  }
   h += '<div class="section-title">Pull list</div>';
   const sorted = [...d.decisions].sort((a,b) => (b.verdict==='PULL')-(a.verdict==='PULL') || b.score-a.score);
   for (const x of sorted) {

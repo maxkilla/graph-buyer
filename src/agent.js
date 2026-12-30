@@ -171,6 +171,44 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     }
   }
 
+  // 6b. OEM part numbers from factory service manuals (CHARM, model years 1982-2013).
+  //     Fail-soft: a slow or missing answer never blocks the report.
+  const oem = [];
+  if (topPulls.length && Number(ModelYear) >= 1982 && Number(ModelYear) <= 2013) {
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    const found = await Promise.allSettled(
+      topPulls.map((part) => withTimeout(tp.charmLookup(part, { year: ModelYear, make: Make, model: Model }), 8000)),
+    );
+    for (let i = 0; i < topPulls.length; i++) {
+      const part = topPulls[i];
+      if (found[i].status !== 'fulfilled') {
+        trace.push(`CHARM(${part}): ${found[i].reason?.message || 'failed'}`);
+        continue;
+      }
+      const seen = new Set();
+      const numbers = [];
+      for (const n of found[i].value?.results?.part_numbers || []) {
+        if (!n.number || n.matches_query === false || seen.has(n.number)) continue;
+        seen.add(n.number);
+        numbers.push({ number: n.number, component: n.component || n.part_name || '', list_price: n.oem_list_price_usd ?? null, source: n.source || '' });
+        if (numbers.length >= 4) break;
+      }
+      for (const n of numbers) {
+        await graph.query(
+          `MATCH (d:DonorCar {vin: $vin})-[:HAS_PART]->(p:Part {name: $part})
+           MERGE (pn:PartNumber {number: $number})
+           SET pn.part = $part, pn.component = $component, pn.oem_list_price = $price, pn.source = 'CHARM'
+           MERGE (p)-[:HAS_OEM_NUMBER]->(pn)`,
+          { params: { vin, part, number: n.number, component: n.component, price: n.list_price } },
+        );
+      }
+      if (numbers.length) oem.push({ part, numbers });
+      trace.push(`CHARM(${part}): ${numbers.length} OEM number(s) from factory manual → Part→HAS_OEM_NUMBER→PartNumber`);
+    }
+  } else if (topPulls.length) {
+    trace.push(`CHARM skipped: model year ${ModelYear} outside 1982-2013 coverage`);
+  }
+
   // 7. Cross-donor reach: shared Part nodes reveal the other donors
   //    carrying the same part — broadens who a pulled part can sell to.
   const pullParts = decisions.filter((d) => d.verdict === 'PULL').map((d) => d.part);
@@ -190,7 +228,7 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     if (sharedParts.length) trace.push(`Cross-donor reach: ${sharedParts.length} PULL part(s) also appear on ${[...new Set(shared.flatMap((s) => byPart[s.part] ?? []))].length} other donor(s)`);
   }
 
-  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, trace };
+  return { vin, vehicle, openRecalls: openRecalls.length, similarDonors: similar.length, pricing, decisions, sharedParts, oem, trace };
 }
 
 // CLI-friendly printout: verdict table, then the decision trace.
