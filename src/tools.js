@@ -40,6 +40,8 @@ export const tp = {
   charmLookup: (query, { year, make, model } = {}) =>
     callTool('charm_lookup', { query, ...(year ? { year: String(year) } : {}), ...(make ? { make } : {}), ...(model ? { model } : {}) }),
   torqueVin: (vin) => callTool('torqueindex_lookup_vin', { vin }),
+  torqueRepairCost: (platform) => callTool('torqueindex_get_repair_cost', { platform }),
+  torqueSpecs: (platform) => callTool('torqueindex_get_torque_specs', { platform }),
   torqueFailureModes: (platform) => callTool('torqueindex_get_failure_modes', { platform }),
   hollanderGroup: (year, make, model, part, candidates) =>
     callTool('hollander_group', candidates ? { year, make, model, part, candidates } : { year, make, model, part }),

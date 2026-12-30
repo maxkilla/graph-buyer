@@ -67,8 +67,20 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
     const hit = await withTimeout(tp.torqueVin(vin), 8000);
     const match = (hit.matches || [])[0];
     if (match) {
-      const fm = await withTimeout(tp.torqueFailureModes(match.platform), 8000);
-      const modes = (fm.failure_modes || []).slice(0, 6).map((f) => ({ id: f.id, name: f.name, tier: f.tier, prevalence: f.prevalence, first_symptom: f.first_symptom, url: f.url }));
+      const [fmR, rcR, tsR] = await Promise.allSettled([
+        withTimeout(tp.torqueFailureModes(match.platform), 8000),
+        withTimeout(tp.torqueRepairCost(match.platform), 8000),
+        withTimeout(tp.torqueSpecs(match.platform), 8000),
+      ]);
+      if (fmR.status !== 'fulfilled') throw fmR.reason;
+      const fm = fmR.value;
+      const budgets = rcR.status === 'fulfilled' ? rcR.value.budgets || [] : [];
+      const costById = Object.fromEntries(budgets.map((b) => [b.failure_mode, { low: b.low_usd, high: b.high_usd, exact: !!b.prices_exact }]));
+      const modes = (fm.failure_modes || [])
+        .map((f) => ({ id: f.id, name: f.name, tier: f.tier, prevalence: f.prevalence, first_symptom: f.first_symptom, url: f.url, cost: costById[f.id] || null }))
+        .sort((x, y) => (y.cost ? 1 : 0) - (x.cost ? 1 : 0))
+        .slice(0, 6);
+      const torque = (tsR.status === 'fulfilled' ? tsR.value.values || [] : []).slice(0, 8).map((v) => ({ fastener: v.fastener, group: v.group, torque: v.torque, applies_to: v.applies_to, source_url: v.source_url }));
       await graph.query(
         `MATCH (d:DonorCar {vin: $vin})
          MERGE (pl:Platform {id: $id})
@@ -80,13 +92,22 @@ export async function runBuyer(vin, { sellThrough = false } = {}) {
         await graph.query(
           `MATCH (pl:Platform {id: $id})
            MERGE (m:FailureMode {id: $fid})
-           SET m.name = $name, m.tier = $tier, m.prevalence = $prev, m.first_symptom = $sym, m.url = $url
+           SET m.name = $name, m.tier = $tier, m.prevalence = $prev, m.first_symptom = $sym, m.url = $url, m.parts_low = $low, m.parts_high = $high
            MERGE (pl)-[:KNOWN_FAILURE]->(m)`,
-          { params: { id: match.platform, fid: f.id, name: f.name, tier: f.tier || '', prev: f.prevalence || '', sym: f.first_symptom || '', url: f.url || '' } },
+          { params: { id: match.platform, fid: f.id, name: f.name, tier: f.tier || '', prev: f.prevalence || '', sym: f.first_symptom || '', url: f.url || '', low: f.cost?.low ?? null, high: f.cost?.high ?? null } },
         );
       }
-      platform = { id: match.platform, name: match.platform_name || match.platform, url: match.platform_url || '', failureModes: modes };
-      trace.push(`Torque Index: ${match.platform} — ${modes.length} documented failure mode(s) → Donor→RUNS_PLATFORM→Platform→KNOWN_FAILURE→FailureMode`);
+      for (const v of torque) {
+        await graph.query(
+          `MATCH (pl:Platform {id: $id})
+           MERGE (s:TorqueSpec {platform: $id, fastener: $fastener})
+           SET s.torque = $torque, s.grp = $grp, s.applies_to = $applies, s.source_url = $src
+           MERGE (pl)-[:HAS_TORQUE_SPEC]->(s)`,
+          { params: { id: match.platform, fastener: v.fastener || '', torque: v.torque || '', grp: v.group || '', applies: v.applies_to || '', src: v.source_url || '' } },
+        );
+      }
+      platform = { id: match.platform, name: match.platform_name || match.platform, url: match.platform_url || '', failureModes: modes, torque };
+      trace.push(`Torque Index: ${match.platform} — ${modes.length} failure mode(s) (${modes.filter((m) => m.cost).length} with parts budgets), ${torque.length} torque spec(s) → Platform→KNOWN_FAILURE / HAS_TORQUE_SPEC`);
     } else {
       trace.push('Torque Index: no truck/van platform match (out of scope)');
     }
